@@ -84,6 +84,7 @@ public class LlmClient {
                     "model", model,
                     "temperature", 0.2,
                     "max_tokens", 3000,
+                    "chat_template_kwargs", Map.of("enable_thinking", false),
                     "messages", List.of(
                             Map.of("role", "system", "content", system),
                             Map.of("role", "user", "content", user))));
