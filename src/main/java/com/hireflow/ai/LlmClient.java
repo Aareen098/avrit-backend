@@ -98,8 +98,13 @@ public class LlmClient {
                 throw new IllegalStateException("The AI service answered with status " + response.statusCode());
             }
             JsonNode tree = mapper.readTree(response.body());
-            JsonNode text = tree.path("choices").path(0).path("message").path("content");
-            if (text.asText().isBlank()) throw new IllegalStateException("The AI service sent an empty answer");
+            JsonNode choice = tree.path("choices").path(0);
+            JsonNode text = choice.path("message").path("content");
+            if (text.isMissingNode() || text.isNull() || text.asText().isBlank()) {
+                log.warn("AI sent no answer text: finish_reason={}, completion_tokens={}",
+                        choice.path("finish_reason").asText("?"), tree.path("usage").path("completion_tokens").asText("?"));
+                throw new IllegalStateException("The AI service sent an empty answer");
+            }
 
             // Providers report the tokens used; if one does not, estimate (about 4 characters per token).
             long tokens = tree.path("usage").path("total_tokens").asLong(0);
