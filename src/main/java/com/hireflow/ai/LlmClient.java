@@ -29,6 +29,7 @@ public class LlmClient {
     private final String apiKey;
     private final String model;
     private final UsageService usage;
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(LlmClient.class);
 
     public LlmClient(@Value("${app.llm.base-url}") String baseUrl,
                      @Value("${app.llm.api-key}") String apiKey,
@@ -55,16 +56,24 @@ public class LlmClient {
     }
 
     // Same as chat(), but the answer must be one JSON object. Ignores <think> notes and ```json fences.
+// Tries twice, because reasoning models sometimes return an empty or cut-off answer.
     public JsonNode chatJson(String system, String user, Long companyId, String usageKind) {
-        String text = chat(system, user, companyId, usageKind).replaceAll("(?s)<think>.*?</think>", "");
-        int start = text.indexOf('{');
-        int end = text.lastIndexOf('}');
-        if (start < 0 || end <= start) throw new IllegalStateException("The AI answer could not be read");
-        try {
-            return mapper.readTree(text.substring(start, end + 1));
-        } catch (JsonProcessingException e) {
-            throw new IllegalStateException("The AI answer could not be read");
+        for (int attempt = 1; attempt <= 2; attempt++) {
+            String raw = chat(system, user, companyId, usageKind);
+            String text = raw.replaceAll("(?s)<think>.*?</think>", "").replaceAll("(?s)<think>.*", "");
+            int start = text.indexOf('{');
+            int end = text.lastIndexOf('}');
+            if (start >= 0 && end > start) {
+                try {
+                    return mapper.readTree(text.substring(start, end + 1));
+                } catch (JsonProcessingException ignored) {
+                    // fall through to the log and retry
+                }
+            }
+            log.warn("AI answer unreadable (attempt {}): length={}, starts=[{}]",
+                    attempt, raw.length(), raw.substring(0, Math.min(raw.length(), 120)).replace("\n", " "));
         }
+        throw new IllegalStateException("The AI answer could not be read");
     }
 
     // Sends one system + one user message and returns the text of the answer.
